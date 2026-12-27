@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="nl">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spotify songkaarten</title>
+<style>
+ *{box-sizing:border-box}
+ body{font-family:system-ui,sans-serif;background:#f4f4f2;color:#181818;margin:0}
+ main{max-width:960px;margin:auto;padding:16px;display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+ h1{font-size:22px;margin:0;padding:16px;max-width:960px;margin:auto}
+ h2{font-size:18px;margin:0 0 8px}
+ input[type=text],button{font:inherit;font-size:16px;padding:10px;border-radius:8px;border:1px solid #bbb}
+ input[type=text]{width:100%;margin-bottom:8px}
+ button{background:#fff;cursor:pointer}
+ button.primary{background:#1db954;border-color:#1db954;font-weight:600}
+ button:disabled{opacity:.5;cursor:default}
+ .row{display:flex;gap:10px;align-items:center;background:#fff;border-radius:10px;padding:8px;margin:8px 0}
+ .row img{width:56px;height:56px;border-radius:6px}
+ .row .info{flex:1;min-width:0;overflow-wrap:anywhere}
+ .row small{display:block;color:#666}
+ .row input{width:22px;height:22px}
+ .tools{display:flex;gap:8px;flex-wrap:wrap}
+ #print{display:none}
+
+ @page{size:A4 portrait;margin:10mm}
+ @media print{
+  body{background:#fff}
+  h1,main{display:none}
+  #print{display:block}
+  .page{width:180mm;margin:auto;break-after:page}
+  .page:last-child{break-after:auto}
+  .card{display:grid;grid-template-columns:90mm 90mm;height:66mm;border:.2mm dashed #888;break-inside:avoid}
+  .card + .card{border-top:0}
+  .side{padding:5mm;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+  .side + .side{border-left:.4mm dotted #000;position:relative}
+  .side + .side::before{content:"vouwlijn";position:absolute;left:1mm;top:1mm;font-size:6pt;color:#888}
+  .side img.cover{width:24mm;height:24mm;margin-bottom:2mm}
+  .side img.qr{width:48mm;height:48mm}
+  .side b{font-size:12pt;line-height:1.2;max-height:2.4em;overflow:hidden}
+  .side span{font-size:9pt;line-height:1.3;max-height:2.6em;overflow:hidden}
+  .side .year{font-size:16pt;font-weight:700}
+ }
+</style>
+
+<h1>Spotify songkaarten</h1>
+<main>
+ <section>
+  <h2>Zoeken</h2>
+  <form id="f">
+   <input type="text" name="artist" placeholder="Artiest">
+   <input type="text" name="title" placeholder="Titel">
+   <button class="primary">Zoek</button>
+  </form>
+  <div id="results"></div>
+ </section>
+ <section>
+  <h2 id="savedTitle">Opgeslagen</h2>
+  <div class="tools">
+   <button id="all">Alles aan/uit</button>
+   <button id="printBtn" class="primary">Print selectie</button>
+  </div>
+  <div id="saved"></div>
+ </section>
+</main>
+<div id="print"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids);
+  return n;
+};
+const KEY = 'songkaarten';
+let saved = [];
+try { saved = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+let results = [];
+
+function store() {
+  try { localStorage.setItem(KEY, JSON.stringify(saved)); }
+  catch { alert('Opslaan in de browser is niet gelukt.'); }
+  render();
+}
+
+const duration = (ms) => {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+// only keep what the list and the cards need
+const slim = (t) => ({
+  id: t.id, title: t.title, artist: t.artists.map((a) => a.name).join(', '),
+  album: t.album.name, date: t.album.releaseDate || '', ms: t.durationMs,
+  image: t.image, qr: t.barcode.qr, selected: true,
+});
+
+const row = (s, ...extra) => el('div', { className: 'row' },
+  el('img', { src: s.image || '', alt: '' }),
+  el('div', { className: 'info' }, el('b', { textContent: s.title }),
+    el('small', { textContent: `${s.artist} · ${s.date.slice(0, 4)}` })),
+  ...extra);
+
+function render() {
+  $('results').replaceChildren(...results.map((s) => {
+    const has = saved.some((x) => x.id === s.id);
+    return row(s, el('button', {
+      textContent: has ? '✓' : 'Opslaan', disabled: has,
+      onclick: () => { saved.push({ ...s }); store(); },
+    }));
+  }));
+
+  $('saved').replaceChildren(...saved.map((s) => {
+    const box = el('input', { type: 'checkbox', checked: s.selected, ariaLabel: 'Selecteer ' + s.title });
+    box.onchange = () => { s.selected = box.checked; store(); };
+    const r = row(s, el('button', {
+      textContent: '✕', ariaLabel: 'Verwijder ' + s.title,
+      onclick: () => { saved = saved.filter((x) => x.id !== s.id); store(); },
+    }));
+    r.prepend(box);
+    return r;
+  }));
+
+  const n = saved.filter((s) => s.selected).length;
+  $('savedTitle').textContent = `Opgeslagen (${saved.length})`;
+  $('printBtn').textContent = `Print selectie (${n})`;
+  $('printBtn').disabled = !n;
+  buildPrint();
+}
+
+function buildPrint() {
+  const chosen = saved.filter((s) => s.selected);
+  const pages = [];
+  for (let i = 0; i < chosen.length; i += 4) {
+    pages.push(el('div', { className: 'page' }, ...chosen.slice(i, i + 4).map((s) =>
+      el('div', { className: 'card' },
+        el('div', { className: 'side' },
+          el('img', { className: 'cover', src: s.image || '', alt: '' }),
+          el('b', { textContent: s.title }),
+          el('span', { textContent: s.artist }),
+          el('span', { className: 'year', textContent: s.date.slice(0, 4) }),
+          el('span', { textContent: `${s.album} · ${duration(s.ms)}` })),
+        el('div', { className: 'side' }, el('img', { className: 'qr', src: s.qr, alt: 'QR' }))))));
+  }
+  $('print').replaceChildren(...pages);
+}
+
+$('all').onclick = () => {
+  const on = saved.some((s) => !s.selected);
+  saved.forEach((s) => (s.selected = on));
+  store();
+};
+
+$('printBtn').onclick = async () => {
+  await Promise.all([...$('print').querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
+  window.print();
+};
+
+$('f').onsubmit = async (e) => {
+  e.preventDefault();
+  $('results').textContent = 'Zoeken…';
+  try {
+    const res = await fetch('/api/search?' + new URLSearchParams(new FormData(e.target)));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    results = data.results.map(slim);
+    render();
+    if (!results.length) $('results').textContent = 'Niets gevonden';
+  } catch (err) { $('results').textContent = err.message; }
+};
+
+render();
+</script>
+</html>
