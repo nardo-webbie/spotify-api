@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spotify track search</title>
+<style>
+ body{font-family:system-ui,sans-serif;max-width:640px;margin:auto;padding:16px}
+ input,button{font-size:16px;padding:10px;margin:0 0 8px;width:100%;box-sizing:border-box}
+ article{border:1px solid #ccc;border-radius:12px;padding:12px;margin:12px 0}
+ img{max-width:100%;display:block;margin:8px 0}
+</style>
+<h1>Spotify track search</h1>
+<form id="f">
+ <input name="artist" placeholder="Artist">
+ <input name="title" placeholder="Title">
+ <button>Search</button>
+</form>
+<div id="out"></div>
+<script>
+const out = document.getElementById('out');
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+document.getElementById('f').onsubmit = async (e) => {
+  e.preventDefault();
+  out.textContent = 'Searching…';
+  try {
+    const res = await fetch('/api/search?' + new URLSearchParams(new FormData(e.target)));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    out.textContent = data.results.length ? '' : 'No results';
+    for (const t of data.results) {
+      const card = el('article', {});
+      card.append(
+        el('img', { src: t.image || '', alt: t.album.name, width: 300 }),
+        el('h3', { textContent: t.title }),
+        el('p', { textContent: `${t.artists.map(a => a.name).join(', ')} · ${t.album.name} · ${t.album.releaseDate}` }),
+        el('a', { href: t.url, textContent: 'Open in Spotify', target: '_blank', rel: 'noopener' }),
+        el('img', { src: t.barcode.spotifyCode, alt: 'Spotify Code', width: 320 }),
+        el('img', { src: t.barcode.qr, alt: 'QR code', width: 160 }),
+      );
+      out.append(card);
+    }
+  } catch (err) { out.textContent = err.message; }
+};
+</script>
+</html>
